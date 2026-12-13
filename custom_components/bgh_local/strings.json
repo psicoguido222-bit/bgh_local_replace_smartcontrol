@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "BGH Local",
+        "description": "WiFi module of the air conditioner. The MAC identifies the unit; if its IP changes, the integration follows it.",
+        "data": {
+          "name": "Name",
+          "host": "Module IP",
+          "mac": "Module MAC"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "Invalid MAC (example: AC:CF:23:12:34:56)"
+    },
+    "abort": {
+      "already_configured": "This air conditioner is already configured"
+    }
+  }
+}

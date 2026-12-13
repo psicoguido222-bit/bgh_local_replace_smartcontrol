@@ -1,0 +1,69 @@
+"""Constantes de BGH Local. Sin dependencias de Home Assistant (testeable aparte).
+
+Fuentes de los valores:
+- App Smart Control (SolidApp.dll, clase HabeetatIP): CommandID, modos, ventilador, flags.
+- Capturas en un aire real y la integración bgh_smart, que funciona con él.
+"""
+
+DOMAIN = "bgh_local"
+
+CONF_HOST = "host"
+CONF_MAC = "mac"
+CONF_NAME = "name"
+
+DEFAULT_NAME = "Aire BGH"
+
+# UDP
+UDP_PORT_COMMAND = 20910   # HA -> módulo
+UDP_PORT_STATUS = 20911    # módulo -> broadcast (estado, ACK, mensajes IR-CMD)
+DESTINATION_ENDPOINT = 0x01
+
+# Cabecera: versión(1) | MAC origen(6) | MAC destino(6) | seq | ep origen | ep destino | CommandID
+HEADER_LEN = 17
+
+# CommandID (HabeetatIP)
+CMD_SET_MODE = 0x61        # HA_cmd_HVAC_SetMode: modo, ventilador, flags, temperatura
+CMD_HVAC = 0x62            # HA_cmd_HVAC_Command: toggles de 1 byte
+CMD_POLL = 0xE4            # HA_POLL: pide que el módulo publique su estado
+CMD_STATUS = 0xFD          # HA_STATUS: reporte de estado
+STATUS_TYPE_HVAC = 0x06    # byte 17 del reporte
+
+# Pedido de estado exacto que usa bgh_smart y que tu aire respondió en la prueba.
+# Lleva el ID del aire de ejemplo del autor; el módulo responde igual (verificado).
+POLL_PACKET = bytes.fromhex("00000000000000accf23aa3190590001e4")
+
+# Toggles (0x62). Swing (0x51) y turbo (0x71) probados en tu aire.
+HVAC_TOGGLE_SWING = 0x51   # HVAC_CMD_SWING_HORIZONTAL_TOGGLE
+HVAC_TOGGLE_TURBO = 0x71   # HVAC_CMD_TURBO_TOGGLE
+
+# Reporte de estado: 29 bytes. Modo en 18, ventilador 19, flags 20,
+# temp. actual 21-22, temp. objetivo 23-24 (little endian, ÷100).
+STATUS_LEN = 29
+STATUS_OFFSET = 18
+
+# Modos (HVAC_MODE_*)
+MODULE_MODE_OFF = 0x00
+MODULE_MODE_COOL = 0x01
+MODULE_MODE_HEAT = 0x02
+MODULE_MODE_DRY = 0x03
+MODULE_MODE_FAN = 0x04
+MODULE_MODE_AUTO = 0xFE
+
+# Ventilador (HVAC_FAN_MODE_*)
+MODULE_FAN_LOW = 0x01
+MODULE_FAN_MEDIUM = 0x02
+MODULE_FAN_HIGH = 0x03
+MODULE_FAN_AUTO = 0xFE
+
+# Rango acordado para el aire y la tarjeta
+MIN_TEMP = 17
+MAX_TEMP = 30
+
+# Tiempos
+POLL_INTERVAL = 20         # s entre pedidos de estado
+STALE_AFTER = 75           # s sin estado -> entidad no disponible
+COMMAND_PAUSE = 0.5        # s tras cada comando (el módulo pierde comandos muy seguidos)
+
+# Escaneo WiFi (experimental, solo diagnóstico; sin respuesta confirmada)
+CMD_JOIN = 0xA1
+JOIN_SUBCMD_SCAN = 0x05

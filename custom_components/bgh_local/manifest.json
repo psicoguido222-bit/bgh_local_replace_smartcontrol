@@ -1,0 +1,13 @@
+{
+  "domain": "bgh_local",
+  "name": "BGH Local",
+  "codeowners": [
+    "@psicoguido222-bit"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/psicoguido222-bit/bgh_local_replace_smartcontrol",
+  "iot_class": "local_push",
+  "integration_type": "device",
+  "requirements": [],
+  "version": "0.3.0"
+}

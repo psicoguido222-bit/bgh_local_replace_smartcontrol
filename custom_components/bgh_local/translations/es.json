@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "BGH Local",
+        "description": "Datos del módulo WiFi del aire. La MAC identifica al equipo: si cambia de IP, la integración la sigue sola.",
+        "data": {
+          "name": "Nombre",
+          "host": "IP del módulo",
+          "mac": "MAC del módulo"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "La MAC no es válida (ejemplo: AC:CF:23:12:34:56)"
+    },
+    "abort": {
+      "already_configured": "Este aire ya está configurado"
+    }
+  }
+}
