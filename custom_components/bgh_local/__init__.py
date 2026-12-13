@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from pathlib import Path
 
 import voluptuous as vol
 from homeassistant.components.persistent_notification import async_create
@@ -34,8 +35,28 @@ SEND_COMMAND_SCHEMA = vol.Schema(
 )
 
 
+CARD_URL = "/bgh_local/bgh-climate-card.js"
+CARD_FILE = Path(__file__).parent / "frontend" / "bgh-climate-card.js"
+
+
+async def _async_register_card(hass: HomeAssistant) -> None:
+    """Sirve la tarjeta desde la integración y la carga en el frontend.
+    Así no hace falta copiarla a www ni agregarla como recurso."""
+    if hass.http is None:
+        return
+    from homeassistant.components.http import StaticPathConfig
+
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), False)])
+    if "frontend" in hass.config.components:
+        from homeassistant.components.frontend import add_extra_js_url
+
+        version = await hass.async_add_executor_job(lambda: str(int(CARD_FILE.stat().st_mtime)))
+        add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Servicio de diagnóstico para probar comandos nuevos (por ejemplo el IR crudo 0x30)."""
+    """Tarjeta incluida y servicio de diagnóstico (por ejemplo para el IR crudo 0x30)."""
+    await _async_register_card(hass)
 
     async def send_command(call: ServiceCall) -> ServiceResponse:
         entries = [e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED]

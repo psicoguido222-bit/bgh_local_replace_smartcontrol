@@ -302,3 +302,31 @@ async def test_port_busy_retries(hass, socket_enabled):
         assert hass.config_entries.async_entries(DOMAIN)[0].state is ConfigEntryState.SETUP_RETRY
     finally:
         busy.close()
+
+
+async def test_card_is_served(hass, hass_client, socket_enabled):
+    """La tarjeta viene con la integración: se sirve en /bgh_local/bgh-climate-card.js."""
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "http", {})
+    assert await async_setup_component(hass, DOMAIN, {})
+    client = await hass_client()
+    resp = await client.get("/bgh_local/bgh-climate-card.js")
+    assert resp.status == 200
+    body = await resp.text()
+    assert 'customElements.define("bgh-climate-card"' in body and '"2.3.0"' in body
+
+
+async def test_card_is_auto_loaded(hass, socket_enabled):
+    """Con el frontend cargado, la tarjeta se agrega sola (sin recurso manual)."""
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
+    from homeassistant.setup import async_setup_component
+
+    from custom_components.bgh_local import _async_register_card
+
+    assert await async_setup_component(hass, "http", {})
+    urls: list[str] = []
+    hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda *a: None, urls)
+    hass.config.components.add("frontend")
+    await _async_register_card(hass)
+    assert any(u.startswith("/bgh_local/bgh-climate-card.js?v=") for u in hass.data[DATA_EXTRA_MODULE_URL].urls)

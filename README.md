@@ -3,7 +3,7 @@
 Integración local para aires BGH con módulo WiFi (protocolo HabeetatIP de Solidmation).
 Reemplaza a `bgh_smart` y a `bgh_extras`. Sin nube, sin internet.
 
-## Qué trae (v0.4.0)
+## Qué trae (v0.5.0)
 
 **Aire (`climate`)**
 - Apagado, frío, calor, deshumidificar, ventilar y automático; ventilador bajo, medio, alto y automático; temperatura de 17 a 30 °C.
@@ -53,7 +53,9 @@ Si alguna apaga o prende el display, Eco, Sleep, LED y Direct se pueden agregar 
 
 ## Tarjeta
 
-`tarjeta/bgh-climate-card.js` (v2.2.0): copiarla a `config/www/`, agregarla en *Paneles → Recursos* como `/local/bgh-climate-card.js` (módulo JavaScript) y usar:
+Viene incluida (`custom_components/bgh_local/frontend/bgh-climate-card.js`, v2.3.0) y la integración la carga sola: no hace falta copiarla a `www` ni agregarla como recurso.
+
+Para usarla: editar el panel → **Agregar tarjeta** → buscar **Aire BGH**. Se configura sola con el aire y sus sensores de Eco, Sleep y Display. A mano sería:
 
 ```yaml
 type: custom:bgh-climate-card
@@ -62,6 +64,8 @@ eco: binary_sensor.aire_bgh_eco
 sleep: binary_sensor.aire_bgh_sleep
 led: binary_sensor.aire_bgh_display
 ```
+
+Si antes la agregaste como recurso (`/local/bgh-climate-card.js`), borrá ese recurso para que no se cargue una versión vieja.
 
 ## Protocolo
 
