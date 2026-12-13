@@ -67,3 +67,26 @@ COMMAND_PAUSE = 0.5        # s tras cada comando (el módulo pierde comandos muy
 # Escaneo WiFi (experimental, solo diagnóstico; sin respuesta confirmada)
 CMD_JOIN = 0xA1
 JOIN_SUBCMD_SCAN = 0x05
+
+# Códigos del control remoto (Coolix, sin los bytes inversos), capturados en el aire.
+# El módulo los publica en 20911 como texto ("IR-CMD <n> ..." o ">> ..., ...").
+IR_CODES = {
+    "swing": bytes.fromhex("b26be0"),    # alterna swing
+    "turbo": bytes.fromhex("b5f5a2"),    # alterna turbo
+    "led": bytes.fromhex("b5f5a5"),      # alterna el display
+    "eco_on": bytes.fromhex("b5f582"),   # eco encendido
+    "eco_off": bytes.fromhex("b5f583"),  # eco apagado
+    "sleep": bytes.fromhex("b2e003"),    # sleep (va seguido del estado completo)
+    "direct": bytes.fromhex("b20fe0"),   # mueve el deflector un paso
+}
+ECHO_WINDOW = 3.0          # s: ignora el eco del módulo tras un toggle mandado por HA
+DUPLICATE_WINDOW = 2.0     # s: el módulo a veces repite el mismo mensaje
+
+# Respuestas del módulo
+CMD_ALARM = 0xF4           # alarma: byte 17 = código
+ALARM_CODES = {0x04: "comando incorrecto (no soportado)", 0x07: "parámetro incorrecto (formato)"}
+JOIN_SUBCMD_SCAN_RESPONSE = 0x06
+SCAN_ITEM_LEN = 54
+
+DISCOVERY_TARGET = "255.255.255.255"
+DISCOVERY_TIMEOUT = 4.0

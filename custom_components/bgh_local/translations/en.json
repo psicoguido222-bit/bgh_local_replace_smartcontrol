@@ -1,13 +1,29 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
-      "user": {
+      "pick": {
+        "title": "BGH air conditioners found",
+        "description": "Choose the unit to add.",
+        "data": {
+          "device": "Unit",
+          "name": "Name"
+        }
+      },
+      "manual": {
         "title": "BGH Local",
-        "description": "WiFi module of the air conditioner. The MAC identifies the unit; if its IP changes, the integration follows it.",
+        "description": "No unit was found on the network. Enter the WiFi module data (the MAC is shown in your router).",
         "data": {
           "name": "Name",
           "host": "Module IP",
           "mac": "Module MAC"
+        }
+      },
+      "confirm": {
+        "title": "BGH air conditioner found",
+        "description": "Found a BGH unit at {host} (MAC {mac}). Add it?",
+        "data": {
+          "name": "Name"
         }
       }
     },
@@ -15,7 +31,32 @@
       "invalid_mac": "Invalid MAC (example: AC:CF:23:12:34:56)"
     },
     "abort": {
-      "already_configured": "This air conditioner is already configured"
+      "already_configured": "This unit is already configured",
+      "not_bgh": "The device did not answer as a BGH air conditioner"
+    }
+  },
+  "services": {
+    "enviar_comando": {
+      "name": "Send command (diagnostics)",
+      "description": "Sends a protocol command to the unit and shows what it answers. For testing new commands such as raw IR (30).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unit",
+          "description": "Can be left empty if there is only one."
+        },
+        "command_id": {
+          "name": "Command",
+          "description": "CommandID in hex, e.g. 30."
+        },
+        "payload": {
+          "name": "Data",
+          "description": "Bytes in hex, e.g. b54af50aa55a."
+        },
+        "espera": {
+          "name": "Wait",
+          "description": "Seconds to wait for answers."
+        }
+      }
     }
   }
 }

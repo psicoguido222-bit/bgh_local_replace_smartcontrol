@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import re as _re
 from dataclasses import dataclass
 
 from .const import (
+    ALARM_CODES,
+    CMD_ALARM,
     CMD_HVAC,
+    CMD_JOIN,
+    IR_CODES,
+    JOIN_SUBCMD_SCAN_RESPONSE,
+    SCAN_ITEM_LEN,
     CMD_SET_MODE,
     CMD_STATUS,
     DESTINATION_ENDPOINT,
@@ -98,3 +105,73 @@ def parse_status(packet: bytes) -> Status | None:
         current_temp=decode_temp(packet[o + 3], packet[o + 4]),
         target_temp=decode_temp(packet[o + 5], packet[o + 6]),
     )
+
+
+# --- Mensajes del control remoto (IR-CMD) -----------------------------------
+
+_HEX = _re.compile(r"(?<![0-9a-zA-Z])[0-9a-fA-F]{2}(?![0-9a-zA-Z])")
+_STATE_SKIP = {0x6B, 0x0F, 0xE0}  # B2 6B/0F/E0 son swing, direct y sleep, no estado
+
+
+@dataclass(frozen=True)
+class IrMessage:
+    mac: bytes
+    from_remote: bool          # "IR-CMD": lo recibió del control. ">>": lo emite el módulo.
+    text: str
+    data: bytes                # bytes Coolix sin los inversos
+    codes: frozenset[str]
+    has_state_frame: bool      # trae un estado completo (B2 xx yy)
+
+
+def _coolix_data(raw: bytes) -> bytes:
+    """b2 4d 3f c0 c0 3f -> b2 3f c0 (cada byte va seguido de su inverso)."""
+    if len(raw) >= 2 and len(raw) % 2 == 0 and all(raw[i] ^ raw[i + 1] == 0xFF for i in range(0, len(raw), 2)):
+        return raw[0::2]
+    return raw
+
+
+def parse_ir_message(packet: bytes) -> IrMessage | None:
+    """Mensaje de texto del módulo con un código del control remoto, o None."""
+    if len(packet) < 20 or packet[0] != 0x00:
+        return None
+    for marker, remote in ((b"IR-CMD", True), (b">>", False)):
+        idx = packet.find(marker)
+        if idx >= 13:
+            break
+    else:
+        return None
+    text = packet[idx:].split(b"\x00", 1)[0].decode("latin-1").strip()
+    if remote:
+        m = _re.match(r"IR-CMD\s*<\d+>\s*(.*)", text)
+        hexpart = m.group(1) if m else ""
+    else:
+        hexpart = text.split(",", 1)[1] if "," in text else ""
+    raw = bytes(int(h, 16) for h in _HEX.findall(hexpart))
+    data = _coolix_data(raw)
+    codes = frozenset(name for name, code in IR_CODES.items() if code in data)
+    frames = [data[i:i + 3] for i in range(0, len(data) - 2, 3)]
+    has_state = any(f[0] == 0xB2 and f[1] not in _STATE_SKIP for f in frames)
+    return IrMessage(bytes(packet[1:7]), remote, text, data, codes, has_state)
+
+
+# --- Otras respuestas --------------------------------------------------------
+
+def describe_response(packet: bytes) -> str:
+    """Texto legible de una respuesta cualquiera del módulo (para diagnóstico)."""
+    line = packet.hex()
+    if len(packet) >= 18 and packet[16] == CMD_ALARM:
+        line += f"  → alarma {packet[17]:02x}: {ALARM_CODES.get(packet[17], 'desconocida')}"
+    elif (ir := parse_ir_message(packet)) is not None:
+        line += f"  → «{ir.text}»"
+    elif parse_status(packet) is not None:
+        line += "  → estado"
+    return line
+
+
+def parse_scan_item(packet: bytes) -> dict | None:
+    """Red WiFi de una respuesta al escaneo (formato leído de la app), o None."""
+    if len(packet) != SCAN_ITEM_LEN or packet[HEADER_LEN - 1] != CMD_JOIN or packet[HEADER_LEN] != JOIN_SUBCMD_SCAN_RESPONSE:
+        return None
+    start = HEADER_LEN + 1
+    ssid = packet[start:start + 32].split(b"\x00", 1)[0].decode("utf-8", "replace")
+    return {"ssid": ssid, "security": packet[start + 33], "encryption": packet[start + 34], "rssi": packet[start + 35]}

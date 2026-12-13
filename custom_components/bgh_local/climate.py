@@ -1,7 +1,8 @@
 """Entidad climate: modo, ventilador, temperatura 17–30 °C, swing y turbo (preset boost).
 
-Modo, ventilador y temperaturas vienen del aire. Swing y turbo NO los informa el módulo:
-se asumen a partir de lo que mandó Home Assistant y se restauran al reiniciar.
+Modo, ventilador y temperaturas vienen del aire. Swing y turbo NO los informa el aire:
+se asumen según lo que manda Home Assistant y se corrigen con los códigos del control
+remoto que publica el módulo (IR-CMD). Se restauran al reiniciar.
 """
 
 from __future__ import annotations
@@ -102,8 +103,6 @@ class BghLocalClimate(BghLocalEntity, ClimateEntity, RestoreEntity):
         self._attr_fan_mode = FAN_AUTO
         self._attr_target_temperature = 24.0
         self._attr_current_temperature = None
-        self._attr_swing_mode = SWING_OFF
-        self._attr_preset_mode = PRESET_NONE
         self._last_on_mode: HVACMode = HVACMode.COOL
         self._was_available = False
 
@@ -112,18 +111,24 @@ class BghLocalClimate(BghLocalEntity, ClimateEntity, RestoreEntity):
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         if (last := await self.async_get_last_state()) is not None:
-            if last.attributes.get("swing_mode") in self._attr_swing_modes:
-                self._attr_swing_mode = last.attributes["swing_mode"]
-            if last.attributes.get("preset_mode") in self._attr_preset_modes:
-                self._attr_preset_mode = last.attributes["preset_mode"]
+            self._client.set_extra("swing", last.attributes.get("swing_mode") == SWING_ON, notify=False)
+            self._client.set_extra("turbo", last.attributes.get("preset_mode") == PRESET_BOOST, notify=False)
             if last.attributes.get("last_on_mode") in (m.value for m in HVACMode if m != HVACMode.OFF):
                 self._last_on_mode = HVACMode(last.attributes["last_on_mode"])
-        self.async_on_remove(self._client.add_listener(self._handle_status))
+        self.async_on_remove(self._client.add_listener(self._handle_update))
         self.async_on_remove(
             async_track_time_interval(self.hass, self._check_available, timedelta(seconds=15))
         )
         if self._client.last_status is not None:
             self._apply_status(self._client.last_status)
+
+    @property
+    def swing_mode(self) -> str:
+        return SWING_ON if self._client.extras["swing"] else SWING_OFF
+
+    @property
+    def preset_mode(self) -> str:
+        return PRESET_BOOST if self._client.extras["turbo"] else PRESET_NONE
 
     @property
     def available(self) -> bool:
@@ -147,9 +152,10 @@ class BghLocalClimate(BghLocalEntity, ClimateEntity, RestoreEntity):
     # --- estado que llega del aire -----------------------------------------
 
     @callback
-    def _handle_status(self, status: Status) -> None:
-        self._apply_status(status)
-        self._was_available = True
+    def _handle_update(self) -> None:
+        if self._client.last_status is not None:
+            self._apply_status(self._client.last_status)
+        self._was_available = self.available
         self.async_write_ha_state()
 
     def _apply_status(self, status: Status) -> None:
@@ -167,8 +173,7 @@ class BghLocalClimate(BghLocalEntity, ClimateEntity, RestoreEntity):
         if mode != HVACMode.OFF:
             self._last_on_mode = mode
         if mode not in TURBO_MODES:
-            # Supuesto: fuera de frío (o apagado) el turbo no queda activo.
-            self._attr_preset_mode = PRESET_NONE
+            self._client.set_extra("turbo", False, notify=False)  # turbo solo existe en frío
 
     # --- comandos -----------------------------------------------------------
 
@@ -205,19 +210,17 @@ class BghLocalClimate(BghLocalEntity, ClimateEntity, RestoreEntity):
         self.async_write_ha_state()
 
     async def async_set_swing_mode(self, swing_mode: str) -> None:
-        if swing_mode != self._attr_swing_mode:
+        if swing_mode != self.swing_mode:
             await self._client.async_toggle(HVAC_TOGGLE_SWING)
-            self._attr_swing_mode = swing_mode
-            self.async_write_ha_state()
+            self._client.set_extra("swing", swing_mode == SWING_ON)
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        if preset_mode == self._attr_preset_mode:
+        if preset_mode == self.preset_mode:
             return
         if self._attr_hvac_mode not in TURBO_MODES:
             if preset_mode == PRESET_BOOST:
                 raise HomeAssistantError("El turbo solo funciona en modo frío")
-            self._attr_preset_mode = preset_mode  # corregir un estado viejo, sin mandar nada
+            self._client.set_extra("turbo", False)  # corrige un estado viejo, sin mandar nada
         else:
             await self._client.async_toggle(HVAC_TOGGLE_TURBO)
-            self._attr_preset_mode = preset_mode
-        self.async_write_ha_state()
+            self._client.set_extra("turbo", preset_mode == PRESET_BOOST)

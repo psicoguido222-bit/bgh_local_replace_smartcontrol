@@ -102,5 +102,64 @@ class MacTests(unittest.TestCase):
                 protocol.mac_to_bytes(text)
 
 
+
+def _ir_packet(text: str, mac: bytes = MAC, seq: int = 0x30) -> bytes:
+    return b"\x00" + mac + b"\xff" * 6 + bytes([seq, 0x01, 0x00, 0xF5]) + text.encode("latin-1")
+
+
+class IrMessageTests(unittest.TestCase):
+    """Textos reales que publicó el módulo al apretar el control remoto."""
+
+    def test_swing_from_remote(self):
+        ir = protocol.parse_ir_message(_ir_packet("IR-CMD <6>  b2 4d 6b 94 e0 1f"))
+        self.assertTrue(ir.from_remote)
+        self.assertEqual(ir.codes, {"swing"})
+        self.assertFalse(ir.has_state_frame)
+
+    def test_direct_and_led(self):
+        self.assertEqual(protocol.parse_ir_message(_ir_packet("IR-CMD <6>  b2 4d 0f f0 e0 1f")).codes, {"direct"})
+        led = protocol.parse_ir_message(_ir_packet("IR-CMD <12>  b5 4a f5 0a a5 5a b5 4a f5 0a a5 5a"))
+        self.assertEqual(led.codes, {"led"})
+
+    def test_sleep_on_has_code_and_state(self):
+        ir = protocol.parse_ir_message(_ir_packet("IR-CMD <18>  b2 4d e0 1f 03 fc  b2 4d bf 40 40 bf  b2 4d bf 40 40 bf"))
+        self.assertEqual(ir.codes, {"sleep"})
+        self.assertTrue(ir.has_state_frame)
+
+    def test_sleep_off_is_state_only(self):
+        ir = protocol.parse_ir_message(_ir_packet("IR-CMD <12>  b2 4d bf 40 40 bf b2 4d bf 40 40 bf"))
+        self.assertEqual(ir.codes, frozenset())
+        self.assertTrue(ir.has_state_frame)
+
+    def test_eco_on_off_and_turbo(self):
+        self.assertEqual(protocol.parse_ir_message(_ir_packet("IR-CMD <8>  b5 4a f5 0a 82 7d 40 bf")).codes, {"eco_on"})
+        self.assertEqual(protocol.parse_ir_message(_ir_packet("IR-CMD <8>  b5 4a f5 0a 83 7c 40 bf")).codes, {"eco_off"})
+        self.assertEqual(protocol.parse_ir_message(_ir_packet("IR-CMD <6>  b5 4a f5 0a a2 5d")).codes, {"turbo"})
+
+    def test_module_messages(self):
+        ir = protocol.parse_ir_message(_ir_packet(">> COOL 25\xba , b2 4d 3f c0 c0 3f b2 4d 3f c0 c0 3f"))
+        self.assertFalse(ir.from_remote)
+        self.assertEqual(ir.data[:3], bytes.fromhex("b23fc0"))
+        self.assertTrue(ir.has_state_frame)
+        fan = protocol.parse_ir_message(_ir_packet(">> FAN 4\xba, b2 7b e0"))
+        self.assertEqual(fan.data, bytes.fromhex("b27be0"))   # sin inversos: se toma tal cual
+        self.assertEqual(fan.codes, frozenset())
+
+    def test_status_is_not_ir(self):
+        self.assertIsNone(protocol.parse_ir_message(REAL_STATUS))
+
+    def test_alarm_description(self):
+        alarm = b"\x00" + MAC + b"\xff" * 6 + bytes([0x31, 0x01, 0x00, 0xF4, 0x04])
+        self.assertIn("comando incorrecto", protocol.describe_response(alarm))
+
+
+class ScanItemTests(unittest.TestCase):
+    def test_parse(self):
+        hdr = b"\x00" + MAC + b"\xff" * 6 + bytes([0x10, 0, 0, 0xA1])
+        item = hdr + b"\x06" + b"MiWifi".ljust(33, b"\0") + bytes([4, 3, 70])
+        self.assertEqual(protocol.parse_scan_item(item), {"ssid": "MiWifi", "security": 4, "encryption": 3, "rssi": 70})
+        self.assertIsNone(protocol.parse_scan_item(REAL_STATUS))
+
+
 if __name__ == "__main__":
     unittest.main()

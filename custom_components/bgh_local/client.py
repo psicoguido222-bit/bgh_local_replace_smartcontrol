@@ -1,56 +1,128 @@
-"""Cliente UDP: comandos al 20910, estado por broadcast en 20911, pedido de estado periódico."""
+"""Cliente UDP de un aire BGH.
+
+- Comandos al puerto 20910. Estado y mensajes del módulo por broadcast en el 20911.
+- Mantiene el estado real (modo, ventilador, temperaturas) y el estado asumido de las
+  funciones que el aire no informa (swing, turbo, eco, sleep, display). Estas últimas se
+  corrigen solas cuando el módulo publica un código del control remoto (IR-CMD).
+"""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import random
+import socket
 import time
 from collections.abc import Callable
 
 from .const import (
     CMD_JOIN,
     COMMAND_PAUSE,
+    DESTINATION_ENDPOINT,
+    DISCOVERY_TARGET,  # noqa: F401  (las pruebas lo reemplazan por 127.0.0.1)
+    DISCOVERY_TIMEOUT,
+    DUPLICATE_WINDOW,
+    ECHO_WINDOW,
+    HVAC_TOGGLE_SWING,
+    HVAC_TOGGLE_TURBO,
     JOIN_SUBCMD_SCAN,
+    MODULE_MODE_COOL,
+    MODULE_MODE_OFF,
     POLL_PACKET,
     STALE_AFTER,
     UDP_PORT_COMMAND,
     UDP_PORT_STATUS,
 )
-from .protocol import Status, build_frame, build_hvac_toggle, build_set_mode, mac_to_bytes, parse_status
+from .protocol import (
+    IrMessage,
+    Status,
+    build_frame,
+    build_hvac_toggle,
+    build_set_mode,
+    mac_to_bytes,
+    parse_ir_message,
+    parse_status,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
+TOGGLE_FOR = {HVAC_TOGGLE_SWING: "swing", HVAC_TOGGLE_TURBO: "turbo"}
+
+
+def _status_socket() -> socket.socket:
+    """Socket en 20911 compartible (SO_REUSEADDR): permite descubrir aires mientras otra
+    entrada, o bgh_smart, también escucha. Los estados llegan por broadcast a todos."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    sock.bind(("0.0.0.0", UDP_PORT_STATUS))
+    sock.setblocking(False)
+    return sock
+
 
 class _Receiver(asyncio.DatagramProtocol):
-    def __init__(self, client: BghLocalClient) -> None:
-        self._client = client
+    def __init__(self, on_data: Callable[[bytes, tuple[str, int]], None]) -> None:
+        self._on_data = on_data
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
-        self._client._on_datagram(data, addr)
+        self._on_data(data, addr)
+
+
+async def async_send(host: str, packet: bytes, broadcast: bool = False) -> None:
+    loop = asyncio.get_running_loop()
+    transport, _ = await loop.create_datagram_endpoint(
+        asyncio.DatagramProtocol, remote_addr=(host, UDP_PORT_COMMAND), allow_broadcast=broadcast
+    )
+    try:
+        transport.sendto(packet)
+        _LOGGER.debug("-> %s %s", host, packet.hex())
+    finally:
+        transport.close()
+
+
+async def async_discover(target: str, timeout: float = DISCOVERY_TIMEOUT) -> dict[str, str]:
+    """Pide el estado a `target` (una IP o broadcast) y devuelve {mac 'aa:bb:..': ip}
+    de cada aire BGH que responda."""
+    found: dict[str, str] = {}
+
+    def on_data(data: bytes, addr: tuple[str, int]) -> None:
+        if (st := parse_status(data)) is not None:
+            found.setdefault(st.mac.hex(":"), addr[0])
+
+    loop = asyncio.get_running_loop()
+    transport, _ = await loop.create_datagram_endpoint(lambda: _Receiver(on_data), sock=_status_socket())
+    try:
+        await async_send(target, POLL_PACKET, broadcast=target.endswith(".255"))
+        await asyncio.sleep(timeout)
+    finally:
+        transport.close()
+    return found
 
 
 class BghLocalClient:
-    """Un aire BGH. Lo identifica por MAC: si cambia de IP, sigue a la IP nueva."""
+    """Un aire BGH, identificado por MAC (si cambia de IP, sigue a la IP nueva)."""
 
     def __init__(self, host: str, mac: str) -> None:
         self.host = host
         self.mac = mac_to_bytes(mac)
         self._seq = random.randint(0, 255)
         self._lock = asyncio.Lock()
-        self._listeners: list[Callable[[Status], None]] = []
+        self._listeners: list[Callable[[], None]] = []
         self._taps: list[Callable[[bytes, tuple[str, int]], None]] = []
         self._transport: asyncio.DatagramTransport | None = None
+        self._sent_toggle: dict[str, float] = {}
+        self._last_packet: tuple[bytes, float] = (b"", 0.0)
         self.last_status: Status | None = None
-        self.last_status_time: float = 0.0
+        self.last_status_time = 0.0
+        self.extras: dict[str, bool] = {"swing": False, "turbo": False, "eco": False, "sleep": False, "led": True}
+        self.last_ir: IrMessage | None = None
 
     # --- escucha ------------------------------------------------------------
 
     async def async_start(self) -> None:
-        """Abre el puerto 20911. Falla con OSError si otra integración (bgh_smart) lo tiene."""
         loop = asyncio.get_running_loop()
         self._transport, _ = await loop.create_datagram_endpoint(
-            lambda: _Receiver(self), local_addr=("0.0.0.0", UDP_PORT_STATUS)
+            lambda: _Receiver(self._on_datagram), sock=_status_socket()
         )
 
     async def async_stop(self) -> None:
@@ -58,87 +130,128 @@ class BghLocalClient:
             self._transport.close()
             self._transport = None
 
-    def add_listener(self, callback: Callable[[Status], None]) -> Callable[[], None]:
+    def add_listener(self, callback: Callable[[], None]) -> Callable[[], None]:
         self._listeners.append(callback)
         return lambda: self._listeners.remove(callback)
+
+    def _notify(self) -> None:
+        for callback in list(self._listeners):
+            callback()
 
     @property
     def is_fresh(self) -> bool:
         return self.last_status is not None and time.monotonic() - self.last_status_time < STALE_AFTER
 
+    def set_extra(self, name: str, value: bool, notify: bool = True) -> None:
+        if self.extras.get(name) != value:
+            self.extras[name] = value
+            if notify:
+                self._notify()
+
     def _on_datagram(self, data: bytes, addr: tuple[str, int]) -> None:
         for tap in list(self._taps):
             tap(data, addr)
-        status = parse_status(data)
-        if status is None or status.mac != self.mac:
+        if len(data) < 7 or data[1:7] != self.mac:
             return
         if addr[0] != self.host:
             _LOGGER.info("El aire %s cambió de IP: %s -> %s", self.mac.hex(":"), self.host, addr[0])
             self.host = addr[0]
+        if (status := parse_status(data)) is not None:
+            self._apply_status(status)
+        elif (ir := parse_ir_message(data)) is not None:
+            now = time.monotonic()
+            if self._last_packet[0] == data and now - self._last_packet[1] < DUPLICATE_WINDOW:
+                return  # el módulo repite el mismo mensaje
+            self._last_packet = (data, now)
+            self._apply_ir(ir, now)
+
+    def _apply_status(self, status: Status) -> None:
         self.last_status = status
         self.last_status_time = time.monotonic()
-        for callback in list(self._listeners):
-            callback(status)
+        if status.mode != MODULE_MODE_COOL:
+            self.extras["turbo"] = False   # turbo solo existe en frío
+        if status.mode == MODULE_MODE_OFF:
+            self.extras["eco"] = False     # supuesto: apagar el aire cancela eco y sleep
+            self.extras["sleep"] = False
+        self._notify()
+
+    def _apply_ir(self, ir: IrMessage, now: float) -> None:
+        """Actualiza swing/turbo/eco/sleep/display con un código del control remoto."""
+        _LOGGER.debug("IR %s: %s %s", "control" if ir.from_remote else "módulo", ir.text, sorted(ir.codes))
+        self.last_ir = ir
+        for name in ("swing", "turbo"):
+            if name in ir.codes and now - self._sent_toggle.get(name, 0.0) > ECHO_WINDOW:
+                if name == "turbo" and self.last_status and self.last_status.mode != MODULE_MODE_COOL:
+                    continue
+                self.extras[name] = not self.extras[name]
+        if "led" in ir.codes:
+            self.extras["led"] = not self.extras["led"]
+        if "eco_on" in ir.codes:
+            self.extras["eco"] = True
+        elif "eco_off" in ir.codes:
+            self.extras["eco"] = False
+        if "sleep" in ir.codes:
+            self.extras["sleep"] = True
+        elif ir.has_state_frame:
+            # Supuesto (visto en las capturas): al apagar sleep el control manda el
+            # estado sin el código de sleep. Cualquier estado sin sleep lo da por apagado.
+            self.extras["sleep"] = False
+        self._notify()
 
     # --- envío --------------------------------------------------------------
 
     def _next_seq(self) -> int:
-        # El módulo ignora un comando con la misma secuencia que el anterior.
-        self._seq = (self._seq + 1) % 256
+        self._seq = (self._seq + 1) % 256  # el módulo ignora una secuencia repetida
         return self._seq
-
-    async def _sendto(self, packet: bytes) -> None:
-        loop = asyncio.get_running_loop()
-        transport, _ = await loop.create_datagram_endpoint(
-            asyncio.DatagramProtocol, remote_addr=(self.host, UDP_PORT_COMMAND)
-        )
-        try:
-            transport.sendto(packet)
-            _LOGGER.debug("-> %s %s", self.host, packet.hex())
-        finally:
-            transport.close()
 
     async def _command(self, packet: bytes) -> None:
         async with self._lock:
-            await self._sendto(packet)
+            await async_send(self.host, packet)
             await asyncio.sleep(COMMAND_PAUSE)
-            await self._sendto(POLL_PACKET)  # confirma el cambio con un estado nuevo
+            await async_send(self.host, POLL_PACKET)  # confirma con un estado nuevo
 
     async def async_poll(self) -> None:
-        """Pide al aire que publique su estado (no cambia nada en el equipo)."""
-        await self._sendto(POLL_PACKET)
+        await async_send(self.host, POLL_PACKET)
 
     async def async_set_mode(self, mode: int, fan: int, temp_c: float) -> None:
         flags = self.last_status.flags if self.last_status else 0x00
         await self._command(build_set_mode(self.mac, self._next_seq(), mode, fan, temp_c, flags))
 
     async def async_toggle(self, function_code: int) -> None:
+        """Manda un toggle (swing/turbo). No cambia el estado asumido: eso lo decide quien llama."""
+        self._sent_toggle[TOGGLE_FOR[function_code]] = time.monotonic()
         await self._command(build_hvac_toggle(self.mac, self._next_seq(), function_code))
 
-    async def async_scan_wifi(self, timeout: float = 10.0) -> list[str]:
-        """Diagnóstico experimental: pide un escaneo WiFi y junta todo lo que llegue
-        del aire (por 20911 o por el puerto de origen) que no sea un estado."""
-        received: list[str] = []
+    async def async_send_raw(self, command_id: int, payload: bytes, wait: float = 3.0,
+                             dst_endpoint: int = DESTINATION_ENDPOINT) -> list[bytes]:
+        """Diagnóstico: manda un comando cualquiera y junta todo lo que conteste el aire
+        (por 20911 o directo), salvo los estados periódicos."""
+        packet = build_frame(self.mac, self._next_seq(), command_id, payload, dst_endpoint)
+        return await self._send_and_collect(packet, wait)
+
+    async def async_scan_wifi(self, wait: float = 10.0) -> list[bytes]:
+        """Diagnóstico experimental: pide al módulo la lista de redes WiFi."""
+        packet = build_frame(self.mac, self._next_seq(), CMD_JOIN, bytes([JOIN_SUBCMD_SCAN]), 0x00)
+        return await self._send_and_collect(packet, wait)
+
+    async def _send_and_collect(self, packet: bytes, wait: float) -> list[bytes]:
+        received: list[bytes] = []
         host = self.host
 
         def tap(data: bytes, addr: tuple[str, int]) -> None:
             if addr[0] == host and parse_status(data) is None:
-                received.append(f"[20911] {data.hex()}")
+                received.append(data)
 
-        class _Collector(asyncio.DatagramProtocol):
-            def datagram_received(self, data, addr):
-                received.append(f"[directo] {data.hex()}")
-
-        packet = build_frame(self.mac, self._next_seq(), CMD_JOIN, bytes([JOIN_SUBCMD_SCAN]), 0x00)
         loop = asyncio.get_running_loop()
         async with self._lock:
             transport, _ = await loop.create_datagram_endpoint(
-                _Collector, remote_addr=(self.host, UDP_PORT_COMMAND)
+                lambda: _Receiver(lambda d, a: received.append(d)), remote_addr=(host, UDP_PORT_COMMAND)
             )
             self._taps.append(tap)
             try:
                 transport.sendto(packet)
-                await asyncio.sleep(timeout)
+                _LOGGER.debug("-> %s %s (diagnóstico)", host, packet.hex())
+                await asyncio.sleep(wait)
             finally:
                 self._taps.remove(tap)
                 transport.close()

@@ -1,0 +1,26 @@
+enviar_comando:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: bgh_local
+    command_id:
+      required: true
+      example: "30"
+      selector:
+        text:
+    payload:
+      required: false
+      example: "b54af50aa55a"
+      selector:
+        text:
+    espera:
+      required: false
+      default: 3
+      selector:
+        number:
+          min: 0.5
+          max: 15
+          step: 0.5
+          unit_of_measurement: s

@@ -1,13 +1,29 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
-      "user": {
+      "pick": {
+        "title": "Aires BGH encontrados",
+        "description": "Elegí el aire a agregar.",
+        "data": {
+          "device": "Aire",
+          "name": "Nombre"
+        }
+      },
+      "manual": {
         "title": "BGH Local",
-        "description": "Datos del módulo WiFi del aire. La MAC identifica al equipo: si cambia de IP, la integración la sigue sola.",
+        "description": "No se encontró ningún aire en la red. Cargá los datos del módulo WiFi (la MAC figura en el router).",
         "data": {
           "name": "Nombre",
           "host": "IP del módulo",
           "mac": "MAC del módulo"
+        }
+      },
+      "confirm": {
+        "title": "Aire BGH encontrado",
+        "description": "Se encontró un aire BGH en {host} (MAC {mac}). ¿Agregarlo?",
+        "data": {
+          "name": "Nombre"
         }
       }
     },
@@ -15,7 +31,32 @@
       "invalid_mac": "La MAC no es válida (ejemplo: AC:CF:23:12:34:56)"
     },
     "abort": {
-      "already_configured": "Este aire ya está configurado"
+      "already_configured": "Este aire ya está configurado",
+      "not_bgh": "El equipo no respondió como un aire BGH"
+    }
+  },
+  "services": {
+    "enviar_comando": {
+      "name": "Enviar comando (diagnóstico)",
+      "description": "Manda un comando del protocolo al aire y muestra lo que responde. Para probar comandos nuevos, como el infrarrojo crudo (30).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Aire",
+          "description": "Si hay uno solo, se puede dejar vacío."
+        },
+        "command_id": {
+          "name": "Comando",
+          "description": "CommandID en hexadecimal, por ejemplo 30."
+        },
+        "payload": {
+          "name": "Datos",
+          "description": "Bytes en hexadecimal, por ejemplo b54af50aa55a."
+        },
+        "espera": {
+          "name": "Espera",
+          "description": "Segundos que se esperan respuestas."
+        }
+      }
     }
   }
 }
