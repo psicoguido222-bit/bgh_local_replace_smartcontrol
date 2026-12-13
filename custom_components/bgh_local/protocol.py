@@ -12,6 +12,8 @@ from .const import (
     CMD_JOIN,
     IR_CODES,
     JOIN_SUBCMD_SCAN_RESPONSE,
+    POLL_PACKET,
+    POLL_SEQ_INDEX,
     SCAN_ITEM_LEN,
     CMD_SET_MODE,
     CMD_STATUS,
@@ -67,6 +69,13 @@ def build_set_mode(dst_mac: bytes, seq: int, mode: int, fan: int, temp_c: float,
     """
     payload = bytes([mode & 0xFF, fan & 0xFF, flags & 0xFF]) + encode_temp(temp_c)
     return build_frame(dst_mac, seq, CMD_SET_MODE, payload)
+
+
+def build_poll(seq: int) -> bytes:
+    """Pedido de estado (0xE4) con una secuencia nueva."""
+    packet = bytearray(POLL_PACKET)
+    packet[POLL_SEQ_INDEX] = seq & 0xFF
+    return bytes(packet)
 
 
 def build_hvac_toggle(dst_mac: bytes, seq: int, function_code: int) -> bytes:

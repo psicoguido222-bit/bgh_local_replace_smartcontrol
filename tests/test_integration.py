@@ -42,6 +42,8 @@ class FakeAC(asyncio.DatagramProtocol):
         self.set_modes: list[bytes] = []
         self.raw: list[bytes] = []
         self.echo = True          # publica ">> ..." al ejecutar un toggle, como el módulo
+        self.last_seq = None      # como el real: ignora un paquete con la misma secuencia que el anterior
+        self.polls_answered = 0
         self.seq = 0x40
         self.out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
@@ -65,7 +67,11 @@ class FakeAC(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         cmd = data[16]
+        if data[13] == self.last_seq:
+            return
+        self.last_seq = data[13]
         if cmd == 0xE4:
+            self.polls_answered += 1
             self.push(self.status())
         elif data[7:13] != self.mac:
             return
@@ -330,3 +336,34 @@ async def test_card_is_auto_loaded(hass, socket_enabled):
     hass.config.components.add("frontend")
     await _async_register_card(hass)
     assert any(u.startswith("/bgh_local/bgh-climate-card.js?v=") for u in hass.data[DATA_EXTRA_MODULE_URL].urls)
+
+
+
+async def test_repeated_polls_are_answered(hass, fake_ac):
+    """El módulo ignora una secuencia repetida: cada pedido de estado lleva una nueva.
+    (Con la secuencia fija, el aire quedaba 'no disponible' de a ratos.)"""
+    entry, ids = await _setup(hass)
+    client = entry.runtime_data
+    before = fake_ac.polls_answered
+    for _ in range(4):
+        await client.async_poll()
+        await settle(hass, 0.15)
+    assert fake_ac.polls_answered - before == 4
+    assert hass.states.get(ids["climate"]).state == "cool"
+
+
+async def test_unavailable_then_back(hass, fake_ac, monkeypatch):
+    """Sin noticias del aire pasa a no disponible, y vuelve con el primer paquete."""
+    from custom_components.bgh_local import client as cl
+    entry, ids = await _setup(hass)
+    c = entry.runtime_data
+    c.last_seen -= 1000
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from datetime import timedelta
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16))
+    await hass.async_block_till_done()
+    assert hass.states.get(ids["climate"]).state == "unavailable"
+    fake_ac.push(fake_ac.status())
+    await settle(hass)
+    assert hass.states.get(ids["climate"]).state == "cool"

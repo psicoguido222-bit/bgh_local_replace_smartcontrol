@@ -28,9 +28,12 @@ CMD_POLL = 0xE4            # HA_POLL: pide que el módulo publique su estado
 CMD_STATUS = 0xFD          # HA_STATUS: reporte de estado
 STATUS_TYPE_HVAC = 0x06    # byte 17 del reporte
 
-# Pedido de estado exacto que usa bgh_smart y que tu aire respondió en la prueba.
+# Pedido de estado que usa bgh_smart y que el aire respondió en la prueba.
 # Lleva el ID del aire de ejemplo del autor; el módulo responde igual (verificado).
+# El byte 13 es la secuencia: hay que cambiarla en cada pedido, porque el módulo
+# ignora un paquete con la misma secuencia que el anterior.
 POLL_PACKET = bytes.fromhex("00000000000000accf23aa3190590001e4")
+POLL_SEQ_INDEX = 13
 
 # Toggles (0x62). Swing (0x51) y turbo (0x71) probados en tu aire.
 HVAC_TOGGLE_SWING = 0x51   # HVAC_CMD_SWING_HORIZONTAL_TOGGLE
@@ -61,7 +64,7 @@ MAX_TEMP = 30
 
 # Tiempos
 POLL_INTERVAL = 20         # s entre pedidos de estado
-STALE_AFTER = 75           # s sin estado -> entidad no disponible
+STALE_AFTER = 120          # s sin noticias del aire -> entidad no disponible
 COMMAND_PAUSE = 0.5        # s tras cada comando (el módulo pierde comandos muy seguidos)
 
 # Escaneo WiFi (experimental, solo diagnóstico; sin respuesta confirmada)

@@ -28,7 +28,6 @@ from .const import (
     JOIN_SUBCMD_SCAN,
     MODULE_MODE_COOL,
     MODULE_MODE_OFF,
-    POLL_PACKET,
     STALE_AFTER,
     UDP_PORT_COMMAND,
     UDP_PORT_STATUS,
@@ -37,6 +36,7 @@ from .protocol import (
     IrMessage,
     Status,
     build_frame,
+    build_poll,
     build_hvac_toggle,
     build_set_mode,
     mac_to_bytes,
@@ -92,7 +92,7 @@ async def async_discover(target: str, timeout: float = DISCOVERY_TIMEOUT) -> dic
     loop = asyncio.get_running_loop()
     transport, _ = await loop.create_datagram_endpoint(lambda: _Receiver(on_data), sock=_status_socket())
     try:
-        await async_send(target, POLL_PACKET, broadcast=target.endswith(".255"))
+        await async_send(target, build_poll(random.randint(0, 255)), broadcast=target.endswith(".255"))
         await asyncio.sleep(timeout)
     finally:
         transport.close()
@@ -114,6 +114,7 @@ class BghLocalClient:
         self._last_packet: tuple[bytes, float] = (b"", 0.0)
         self.last_status: Status | None = None
         self.last_status_time = 0.0
+        self.last_seen = 0.0   # último paquete de cualquier tipo recibido del aire
         self.extras: dict[str, bool] = {"swing": False, "turbo": False, "eco": False, "sleep": False, "led": True}
         self.last_ir: IrMessage | None = None
 
@@ -140,7 +141,8 @@ class BghLocalClient:
 
     @property
     def is_fresh(self) -> bool:
-        return self.last_status is not None and time.monotonic() - self.last_status_time < STALE_AFTER
+        """Disponible si el aire mandó algo (estado, latido, mensaje) hace poco."""
+        return self.last_status is not None and time.monotonic() - self.last_seen < STALE_AFTER
 
     def set_extra(self, name: str, value: bool, notify: bool = True) -> None:
         if self.extras.get(name) != value:
@@ -151,8 +153,11 @@ class BghLocalClient:
     def _on_datagram(self, data: bytes, addr: tuple[str, int]) -> None:
         for tap in list(self._taps):
             tap(data, addr)
+        if addr[0] == self.host:
+            self.last_seen = time.monotonic()
         if len(data) < 7 or data[1:7] != self.mac:
             return
+        self.last_seen = time.monotonic()
         if addr[0] != self.host:
             _LOGGER.info("El aire %s cambió de IP: %s -> %s", self.mac.hex(":"), self.host, addr[0])
             self.host = addr[0]
@@ -208,10 +213,10 @@ class BghLocalClient:
         async with self._lock:
             await async_send(self.host, packet)
             await asyncio.sleep(COMMAND_PAUSE)
-            await async_send(self.host, POLL_PACKET)  # confirma con un estado nuevo
+            await async_send(self.host, build_poll(self._next_seq()))  # confirma con un estado nuevo
 
     async def async_poll(self) -> None:
-        await async_send(self.host, POLL_PACKET)
+        await async_send(self.host, build_poll(self._next_seq()))
 
     async def async_set_mode(self, mode: int, fan: int, temp_c: float) -> None:
         flags = self.last_status.flags if self.last_status else 0x00

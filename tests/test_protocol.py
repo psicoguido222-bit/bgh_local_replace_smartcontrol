@@ -36,6 +36,11 @@ class FrameTests(unittest.TestCase):
     def test_seq_wraps(self):
         self.assertEqual(protocol.build_hvac_toggle(MAC, 0x1FF, 0x71)[13], 0xFF)
 
+    def test_poll_changes_sequence(self):
+        self.assertEqual(protocol.build_poll(0x59).hex(), "00000000000000accf23aa3190590001e4")
+        self.assertEqual(protocol.build_poll(0x07)[13], 0x07)
+        self.assertEqual(protocol.build_poll(0x07)[16], const.CMD_POLL)
+
     def test_poll_packet_is_the_verified_one(self):
         self.assertEqual(const.POLL_PACKET.hex(), "00000000000000accf23aa3190590001e4")
         self.assertEqual(const.POLL_PACKET[16], const.CMD_POLL)

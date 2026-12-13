@@ -3,12 +3,12 @@
 Integración local para aires BGH con módulo WiFi (protocolo HabeetatIP de Solidmation).
 Reemplaza a `bgh_smart` y a `bgh_extras`. Sin nube, sin internet.
 
-## Qué trae (v0.5.0)
+## Qué trae (v0.5.1)
 
 **Aire (`climate`)**
 - Apagado, frío, calor, deshumidificar, ventilar y automático; ventilador bajo, medio, alto y automático; temperatura de 17 a 30 °C.
 - Swing y turbo (preset `boost`, solo en frío, como en la app oficial).
-- Estado real (modo, ventilador, temperaturas): llega al instante cuando cambia, también si usás el control remoto, y se pide cada 20 s. Sin respuesta en 75 s → no disponible.
+- Estado real (modo, ventilador, temperaturas): llega al instante cuando cambia, también si usás el control remoto, y se pide cada 20 s, con una secuencia nueva en cada pedido (el módulo ignora una repetida). Si el aire no manda nada en 2 minutos → no disponible.
 
 **Sin desfase con el control remoto**
 El aire no informa swing, turbo, eco, sleep ni display. Pero el módulo publica cada botón del control remoto (mensajes `IR-CMD`), y la integración los usa para corregir su estado:
