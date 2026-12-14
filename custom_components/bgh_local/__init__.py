@@ -16,7 +16,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .client import BghLocalClient
-from .const import CONF_HOST, CONF_MAC, DOMAIN, POLL_INTERVAL, UDP_PORT_STATUS
+from .const import CONF_HOST, CONF_MAC, DOMAIN, POLL_INTERVAL, UDP_PORT_STATUS, WIFI_READ_INTERVAL
 from .protocol import describe_response
 
 PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
@@ -106,6 +106,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: BghLocalConfigEntry) -> 
     entry.async_on_unload(async_track_time_interval(hass, _poll, timedelta(seconds=POLL_INTERVAL)))
     await _poll()
     await client.async_read_version()   # modelo y firmware para la ficha del dispositivo
+
+    async def _read_wifi(_now=None) -> None:
+        await client.async_read_wifi()
+
+    entry.async_on_unload(async_track_time_interval(hass, _read_wifi, timedelta(seconds=WIFI_READ_INTERVAL)))
+    entry.async_create_background_task(hass, _read_wifi(), "bgh_local_wifi")
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

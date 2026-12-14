@@ -19,6 +19,7 @@ from .const import (
     AT_PASSWORD,
     AT_PORT,
     AT_READ_COMMANDS,
+    AT_WIFI_COMMANDS,
     CMD_GET_VERSION,
     CMD_JOIN,
     COMMAND_PAUSE,
@@ -46,6 +47,8 @@ from .protocol import (
     mac_to_bytes,
     parse_ir_message,
     parse_version,
+    parse_wslk,
+    parse_wslq,
     parse_status,
 )
 
@@ -104,7 +107,8 @@ async def async_discover(target: str, timeout: float = DISCOVERY_TIMEOUT) -> dic
     return found
 
 
-async def async_at_read(host: str, timeout: float = 2.0) -> dict[str, str] | None:
+async def async_at_read(host: str, timeout: float = 2.0,
+                        commands: tuple[str, ...] | None = None) -> dict[str, str] | None:
     """Lee datos del módulo por el canal AT de Hi-Flying (UDP 48899).
 
     Solo manda la contraseña del canal, los comandos de lectura de AT_READ_COMMANDS y
@@ -133,6 +137,8 @@ async def async_at_read(host: str, timeout: float = 2.0) -> dict[str, str] | Non
         transport.sendto(b"+ok")
         await asyncio.sleep(0.2)
         for cmd, label in AT_READ_COMMANDS.items():
+            if commands is not None and cmd not in commands:
+                continue
             reply = await ask(cmd.encode() + b"\r", timeout)
             if reply is not None:
                 result[label] = reply.removeprefix("+ok=").removeprefix("+ok").strip() or reply
@@ -163,6 +169,7 @@ class BghLocalClient:
         self.last_ir: IrMessage | None = None
         self.model: str | None = None      # p. ej. "BGH-7032"
         self.firmware: str | None = None   # p. ej. "1.0.0.0"
+        self.wifi: dict | None = None      # red, ap, senal, calidad, leido (canal AT)
 
     # --- escucha ------------------------------------------------------------
 
@@ -293,6 +300,20 @@ class BghLocalClient:
             if (version := parse_version(packet)) is not None:
                 self.model, self.firmware = version
                 return
+
+    async def async_read_wifi(self) -> None:
+        """Lee red conectada y señal por el canal AT (solo lectura). Si no responde, None."""
+        from datetime import datetime, timezone
+
+        data = await async_at_read(self.host, commands=AT_WIFI_COMMANDS)
+        if data is None:
+            self.wifi = None
+        else:
+            red, ap = parse_wslk(data.get(AT_READ_COMMANDS["AT+WSLK"]))
+            senal, calidad = parse_wslq(data.get(AT_READ_COMMANDS["AT+WSLQ"]))
+            self.wifi = {"red": red, "ap": ap, "senal": senal, "calidad": calidad,
+                         "leido": datetime.now(timezone.utc).isoformat()}
+        self._notify()
 
     async def async_scan_wifi(self, wait: float = 10.0) -> list[bytes]:
         """Diagnóstico experimental: pide al módulo la lista de redes WiFi."""

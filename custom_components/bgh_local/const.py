@@ -101,6 +101,8 @@ DISCOVERY_TIMEOUT = 4.0
 # Canal AT de los módulos Hi-Flying (UDP 48899). Solo se usan comandos de LECTURA.
 AT_PORT = 48899
 AT_PASSWORD = b"HF-A11ASSISTHREAD"   # contraseña de fábrica del canal; BGH pudo cambiarla
+WIFI_READ_INTERVAL = 300            # s entre lecturas de red y señal
+AT_WIFI_COMMANDS = ("AT+WSLK", "AT+WSLQ")
 AT_READ_COMMANDS = {                  # lista cerrada: nunca se manda un comando que escriba
     "AT+WSLK": "Red conectada",
     "AT+WSLQ": "Señal",

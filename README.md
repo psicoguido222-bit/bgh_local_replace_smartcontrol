@@ -3,7 +3,7 @@
 Integración local para aires BGH con módulo WiFi (protocolo HabeetatIP de Solidmation).
 Reemplaza a `bgh_smart` y a `bgh_extras`. Sin nube, sin internet.
 
-## Qué trae (v0.5.3)
+## Qué trae (v0.6.0)
 
 **Aire (`climate`)**
 - Apagado, frío, calor, deshumidificar, ventilar y automático; ventilador bajo, medio, alto y automático; temperatura de 17 a 30 °C.
@@ -26,6 +26,7 @@ El módulo también publica un eco cuando Home Assistant manda swing o turbo: se
 
 **Otras entidades**
 - `sensor` Temperatura ambiente.
+- `sensor` Señal WiFi (%), con la red conectada y la calidad como atributos. Se lee cada 5 minutos por el canal AT del módulo (`AT+WSLK`, `AT+WSLQ`). La contraseña de la página web nunca se guarda en el estado.
 - `binary_sensor` Eco, Sleep y Display: solo lectura, deducidos del control remoto. No hay forma conocida de mandarlos por WiFi.
 - Botón de diagnóstico **Buscar redes WiFi (prueba)**: muestra en una notificación si el módulo responde al escaneo desde la red de casa (paso previo a "cambiar la red WiFi del aire").
 
@@ -64,7 +65,7 @@ Eco, Sleep, Display y Direct no existen en el protocolo (la lista de capacidades
 
 ## Tarjeta
 
-Viene incluida (`custom_components/bgh_local/frontend/bgh-climate-card.js`, v2.3.0) y la integración la carga sola: no hace falta copiarla a `www` ni agregarla como recurso.
+Viene incluida (`custom_components/bgh_local/frontend/bgh-climate-card.js`, v2.4.0) y la integración la carga sola: no hace falta copiarla a `www` ni agregarla como recurso.
 
 Para usarla: editar el panel → **Agregar tarjeta** → buscar **Aire BGH**. Se configura sola con el aire y sus sensores de Eco, Sleep y Display. A mano sería:
 
@@ -74,6 +75,7 @@ entity: climate.aire_bgh
 eco: binary_sensor.aire_bgh_eco
 sleep: binary_sensor.aire_bgh_sleep
 led: binary_sensor.aire_bgh_display
+wifi: sensor.aire_bgh_senal_wifi   # red y señal al pie de la tarjeta
 ```
 
 Si antes la agregaste como recurso (`/local/bgh-climate-card.js`), borrá ese recurso para que no se cargue una versión vieja.

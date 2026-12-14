@@ -9,7 +9,7 @@
   "iot_class": "local_push",
   "integration_type": "device",
   "requirements": [],
-  "version": "0.5.3",
+  "version": "0.6.0",
   "dhcp": [
     {
       "macaddress": "ACCF23*"

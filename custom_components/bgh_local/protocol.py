@@ -207,3 +207,22 @@ def parse_scan_item(packet: bytes) -> dict | None:
     start = HEADER_LEN + 1
     ssid = packet[start:start + 32].split(b"\x00", 1)[0].decode("utf-8", "replace")
     return {"ssid": ssid, "security": packet[start + 33], "encryption": packet[start + 34], "rssi": packet[start + 35]}
+
+
+# --- Canal AT de Hi-Flying ------------------------------------------------------
+
+def parse_wslk(reply: str | None) -> tuple[str | None, str | None]:
+    """'Wendy(7C:F1:7E:2C:45:F)' -> ('Wendy', '7C:F1:7E:2C:45:F'); 'Disconnected' -> (None, None)."""
+    if not reply or reply.strip().lower() in ("disconnected", "rf off"):
+        return None, None
+    m = _re.match(r"^(.*)\(([^()]*)\)\s*$", reply.strip())
+    return (m.group(1), m.group(2)) if m else (reply.strip(), None)
+
+
+def parse_wslq(reply: str | None) -> tuple[int | None, str | None]:
+    """'Normal, 66%' -> (66, 'Normal'); 'Disconnected' -> (None, None)."""
+    if not reply:
+        return None, None
+    m = _re.search(r"(\d+)\s*%", reply)
+    quality = reply.split(",", 1)[0].strip() if "," in reply else None
+    return (int(m.group(1)) if m else None), quality

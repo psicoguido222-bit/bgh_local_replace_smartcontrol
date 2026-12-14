@@ -174,6 +174,20 @@ class ModuleReplyTests(unittest.TestCase):
         self.assertIsNone(protocol.parse_version(ack))
 
 
+class AtReplyTests(unittest.TestCase):
+    """Respuestas reales del canal AT del módulo."""
+
+    def test_wslk(self):
+        self.assertEqual(protocol.parse_wslk("Wendy(7C:F1:7E:2C:45:F)"), ("Wendy", "7C:F1:7E:2C:45:F"))
+        self.assertEqual(protocol.parse_wslk("Mi Red (casa)(AA:BB:CC:DD:EE:FF)"), ("Mi Red (casa)", "AA:BB:CC:DD:EE:FF"))
+        self.assertEqual(protocol.parse_wslk("Disconnected"), (None, None))
+        self.assertEqual(protocol.parse_wslk(None), (None, None))
+
+    def test_wslq(self):
+        self.assertEqual(protocol.parse_wslq("Normal, 66%"), (66, "Normal"))
+        self.assertEqual(protocol.parse_wslq("Disconnected"), (None, None))
+
+
 class ScanItemTests(unittest.TestCase):
     def test_parse(self):
         hdr = b"\x00" + MAC + b"\xff" * 6 + bytes([0x10, 0, 0, 0xA1])

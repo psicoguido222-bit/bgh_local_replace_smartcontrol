@@ -325,7 +325,7 @@ async def test_card_is_served(hass, hass_client, socket_enabled):
     resp = await client.get("/bgh_local/bgh-climate-card.js")
     assert resp.status == 200
     body = await resp.text()
-    assert 'customElements.define("bgh-climate-card"' in body and '"2.3.0"' in body
+    assert 'customElements.define("bgh-climate-card"' in body and '"2.4.0"' in body
 
 
 async def test_card_is_auto_loaded(hass, socket_enabled):
@@ -415,3 +415,21 @@ async def test_at_read_is_read_only(socket_enabled):
 async def test_at_read_no_answer(socket_enabled):
     from custom_components.bgh_local.client import async_at_read
     assert await async_at_read(HOST, timeout=0.3) is None
+
+
+
+async def test_wifi_signal_sensor(hass, fake_ac):
+    """Red y señal reales, leídas por el canal AT al arrancar."""
+    loop = asyncio.get_running_loop()
+    hf = FakeHF()
+    transport, _ = await loop.create_datagram_endpoint(lambda: hf, local_addr=(HOST, 48899))
+    try:
+        _, ids = await _setup(hass)
+        await settle(hass, 1.0)
+        eid = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{MAC_TXT}_wifi_signal")
+        st = hass.states.get(eid)
+        assert st.state == "76" and st.attributes["red"] == "Wendy" and st.attributes["calidad"] == "Normal"
+        assert "clave123" not in str(st.attributes)          # la contraseña web nunca va al estado
+        assert b"AT+WEBU\r" not in hf.received               # la lectura periódica ni la pide
+    finally:
+        transport.close()
