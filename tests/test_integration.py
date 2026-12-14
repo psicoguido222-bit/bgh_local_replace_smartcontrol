@@ -122,7 +122,7 @@ async def _setup(hass):
     ids = {key: reg.async_get_entity_id(dom, DOMAIN, f"{MAC_TXT}_{key}") for dom, key in (
         ("climate", "climate"), ("sensor", "room_temperature"), ("binary_sensor", "eco"),
         ("binary_sensor", "sleep"), ("binary_sensor", "led"), ("button", "swing_toggle"),
-        ("button", "turbo_toggle"), ("button", "scan_wifi"))}
+        ("button", "turbo_toggle"), ("button", "scan_wifi"), ("button", "at_read"))}
     assert all(ids.values()), ids
     return entry, ids
 
@@ -367,9 +367,51 @@ async def test_unavailable_then_back(hass, fake_ac, monkeypatch):
     from homeassistant.util import dt as dt_util
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
     from datetime import timedelta
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16))
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=40))
     await hass.async_block_till_done()
     assert hass.states.get(ids["climate"]).state == "unavailable"
+    assert hass.states.get(ids["room_temperature"]).state == "unavailable"
     fake_ac.push(fake_ac.status())
     await settle(hass)
     assert hass.states.get(ids["climate"]).state == "cool"
+
+
+class FakeHF(asyncio.DatagramProtocol):
+    """Canal AT de un módulo Hi-Flying, con respuestas como las del manual."""
+    REPLIES = {b"AT+WSLK\r": b"+ok=Wendy(AA:BB:CC:DD:EE:FF)\r\n\r\n", b"AT+WSLQ\r": b"+ok=Normal, 76%\r\n\r\n",
+               b"AT+WEBU\r": b"+ok=admin,clave123\r\n\r\n", b"AT+VER\r": b"+ok=1.0.04a\r\n\r\n"}
+
+    def __init__(self):
+        self.received: list[bytes] = []
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        self.received.append(data)
+        if data == b"HF-A11ASSISTHREAD":
+            self.transport.sendto(b"127.0.0.1,ACCF23123456,HF-LPB100", addr)
+        elif data in self.REPLIES:
+            self.transport.sendto(self.REPLIES[data], addr)
+
+
+async def test_at_read_is_read_only(socket_enabled):
+    from custom_components.bgh_local.client import async_at_read
+    loop = asyncio.get_running_loop()
+    hf = FakeHF()
+    transport, _ = await loop.create_datagram_endpoint(lambda: hf, local_addr=(HOST, 48899))
+    try:
+        data = await async_at_read(HOST, timeout=0.5)
+    finally:
+        transport.close()
+    assert data["Red conectada"] == "Wendy(AA:BB:CC:DD:EE:FF)"
+    assert data["Señal"] == "Normal, 76%"
+    assert data["Usuario y contraseña de la página web"] == "admin,clave123"
+    assert data["Módulo"].endswith("HF-LPB100")
+    allowed = {b"HF-A11ASSISTHREAD", b"+ok", b"AT+WSLK\r", b"AT+WSLQ\r", b"AT+WEBU\r", b"AT+VER\r", b"AT+Q\r"}
+    assert set(hf.received) <= allowed, hf.received   # nunca un comando que escriba
+
+
+async def test_at_read_no_answer(socket_enabled):
+    from custom_components.bgh_local.client import async_at_read
+    assert await async_at_read(HOST, timeout=0.3) is None

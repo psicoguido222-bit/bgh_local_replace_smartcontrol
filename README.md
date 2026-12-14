@@ -3,7 +3,7 @@
 Integración local para aires BGH con módulo WiFi (protocolo HabeetatIP de Solidmation).
 Reemplaza a `bgh_smart` y a `bgh_extras`. Sin nube, sin internet.
 
-## Qué trae (v0.5.2)
+## Qué trae (v0.5.3)
 
 **Aire (`climate`)**
 - Apagado, frío, calor, deshumidificar, ventilar y automático; ventilador bajo, medio, alto y automático; temperatura de 17 a 30 °C.
@@ -33,6 +33,8 @@ El módulo también publica un eco cuando Home Assistant manda swing o turbo: se
 - Al agregar la integración busca aires BGH en la red y los ofrece para elegir. Si no encuentra ninguno, se cargan IP y MAC a mano.
 - Home Assistant avisa solo en *Dispositivos y servicios* cuando ve un módulo Hi-Flying (MAC `AC:CF:23…`) que responde como aire BGH.
 - Se identifica por MAC: si el router le cambia la IP, la sigue sola.
+
+**Botón "Leer datos del módulo WiFi (prueba)"**: intenta leer por el canal AT de Hi-Flying (UDP 48899) la red conectada, la señal, el firmware del módulo WiFi y el usuario de su página web. Usa solo comandos de lectura (`AT+WSLK`, `AT+WSLQ`, `AT+VER`, `AT+WEBU`) y `AT+Q` para salir. Si BGH desactivó ese canal, lo informa.
 
 **Ficha del dispositivo**: modelo y firmware del módulo, leídos al arrancar (comando `E1`).
 

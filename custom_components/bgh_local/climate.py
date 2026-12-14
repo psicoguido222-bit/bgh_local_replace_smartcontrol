@@ -121,6 +121,7 @@ class BghLocalClimate(BghLocalEntity, ClimateEntity, RestoreEntity):
         )
         if self._client.last_status is not None:
             self._apply_status(self._client.last_status)
+        self._was_available = self.available
 
     @property
     def swing_mode(self) -> str:

@@ -16,6 +16,9 @@ import time
 from collections.abc import Callable
 
 from .const import (
+    AT_PASSWORD,
+    AT_PORT,
+    AT_READ_COMMANDS,
     CMD_GET_VERSION,
     CMD_JOIN,
     COMMAND_PAUSE,
@@ -101,6 +104,44 @@ async def async_discover(target: str, timeout: float = DISCOVERY_TIMEOUT) -> dic
     return found
 
 
+async def async_at_read(host: str, timeout: float = 2.0) -> dict[str, str] | None:
+    """Lee datos del módulo por el canal AT de Hi-Flying (UDP 48899).
+
+    Solo manda la contraseña del canal, los comandos de lectura de AT_READ_COMMANDS y
+    AT+Q para salir. Devuelve None si el módulo no responde al canal."""
+    queue: asyncio.Queue[bytes] = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+    transport, _ = await loop.create_datagram_endpoint(
+        lambda: _Receiver(lambda d, a: queue.put_nowait(d)), remote_addr=(host, AT_PORT)
+    )
+
+    async def ask(data: bytes, wait: float) -> str | None:
+        while not queue.empty():
+            queue.get_nowait()
+        transport.sendto(data)
+        try:
+            reply = await asyncio.wait_for(queue.get(), wait)
+        except TimeoutError:
+            return None
+        return reply.decode("latin-1").strip()
+
+    try:
+        hello = await ask(AT_PASSWORD, timeout)
+        if hello is None:
+            return None
+        result = {"Módulo": hello}
+        transport.sendto(b"+ok")
+        await asyncio.sleep(0.2)
+        for cmd, label in AT_READ_COMMANDS.items():
+            reply = await ask(cmd.encode() + b"\r", timeout)
+            if reply is not None:
+                result[label] = reply.removeprefix("+ok=").removeprefix("+ok").strip() or reply
+        transport.sendto(b"AT+Q\r")   # vuelve al modo normal
+        return result
+    finally:
+        transport.close()
+
+
 class BghLocalClient:
     """Un aire BGH, identificado por MAC (si cambia de IP, sigue a la IP nueva)."""
 
@@ -117,6 +158,7 @@ class BghLocalClient:
         self.last_status: Status | None = None
         self.last_status_time = 0.0
         self.last_seen = 0.0   # último paquete de cualquier tipo recibido del aire
+        self._was_fresh = False
         self.extras: dict[str, bool] = {"swing": False, "turbo": False, "eco": False, "sleep": False, "led": True}
         self.last_ir: IrMessage | None = None
         self.model: str | None = None      # p. ej. "BGH-7032"
@@ -148,6 +190,12 @@ class BghLocalClient:
         """Disponible si el aire mandó algo (estado, latido, mensaje) hace poco."""
         return self.last_status is not None and time.monotonic() - self.last_seen < STALE_AFTER
 
+    def check_stale(self) -> None:
+        """Avisa a las entidades si el aire pasó a no disponible (o volvió)."""
+        if self.is_fresh != self._was_fresh:
+            self._was_fresh = self.is_fresh
+            self._notify()
+
     def set_extra(self, name: str, value: bool, notify: bool = True) -> None:
         if self.extras.get(name) != value:
             self.extras[name] = value
@@ -177,6 +225,7 @@ class BghLocalClient:
     def _apply_status(self, status: Status) -> None:
         self.last_status = status
         self.last_status_time = time.monotonic()
+        self._was_fresh = True
         if status.mode != MODULE_MODE_COOL:
             self.extras["turbo"] = False   # turbo solo existe en frío
         if status.mode == MODULE_MODE_OFF:

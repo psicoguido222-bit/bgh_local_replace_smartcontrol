@@ -97,3 +97,13 @@ SCAN_ITEM_LEN = 54
 
 DISCOVERY_TARGET = "255.255.255.255"
 DISCOVERY_TIMEOUT = 4.0
+
+# Canal AT de los módulos Hi-Flying (UDP 48899). Solo se usan comandos de LECTURA.
+AT_PORT = 48899
+AT_PASSWORD = b"HF-A11ASSISTHREAD"   # contraseña de fábrica del canal; BGH pudo cambiarla
+AT_READ_COMMANDS = {                  # lista cerrada: nunca se manda un comando que escriba
+    "AT+WSLK": "Red conectada",
+    "AT+WSLQ": "Señal",
+    "AT+WEBU": "Usuario y contraseña de la página web",
+    "AT+VER": "Firmware del módulo WiFi",
+}

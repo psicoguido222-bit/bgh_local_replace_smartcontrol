@@ -100,6 +100,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BghLocalConfigEntry) -> 
     entry.async_on_unload(client.async_stop)
 
     async def _poll(_now=None) -> None:
+        client.check_stale()
         await client.async_poll()
 
     entry.async_on_unload(async_track_time_interval(hass, _poll, timedelta(seconds=POLL_INTERVAL)))
