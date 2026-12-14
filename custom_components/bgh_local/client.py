@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable
 
 from .const import (
+    CMD_GET_VERSION,
     CMD_JOIN,
     COMMAND_PAUSE,
     DESTINATION_ENDPOINT,
@@ -41,6 +42,7 @@ from .protocol import (
     build_set_mode,
     mac_to_bytes,
     parse_ir_message,
+    parse_version,
     parse_status,
 )
 
@@ -117,6 +119,8 @@ class BghLocalClient:
         self.last_seen = 0.0   # último paquete de cualquier tipo recibido del aire
         self.extras: dict[str, bool] = {"swing": False, "turbo": False, "eco": False, "sleep": False, "led": True}
         self.last_ir: IrMessage | None = None
+        self.model: str | None = None      # p. ej. "BGH-7032"
+        self.firmware: str | None = None   # p. ej. "1.0.0.0"
 
     # --- escucha ------------------------------------------------------------
 
@@ -233,6 +237,13 @@ class BghLocalClient:
         (por 20911 o directo), salvo los estados periódicos."""
         packet = build_frame(self.mac, self._next_seq(), command_id, payload, dst_endpoint)
         return await self._send_and_collect(packet, wait)
+
+    async def async_read_version(self, wait: float = 2.0) -> None:
+        """Lee modelo y firmware del módulo (comando E1). Si no responde, quedan en None."""
+        for packet in await self.async_send_raw(CMD_GET_VERSION, b"", wait):
+            if (version := parse_version(packet)) is not None:
+                self.model, self.firmware = version
+                return
 
     async def async_scan_wifi(self, wait: float = 10.0) -> list[bytes]:
         """Diagnóstico experimental: pide al módulo la lista de redes WiFi."""

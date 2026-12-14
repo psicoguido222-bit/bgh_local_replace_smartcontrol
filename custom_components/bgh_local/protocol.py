@@ -7,7 +7,10 @@ from dataclasses import dataclass
 
 from .const import (
     ALARM_CODES,
+    CMD_ACK,
     CMD_ALARM,
+    CMD_TEXT,
+    CMD_VERSION,
     CMD_HVAC,
     CMD_JOIN,
     IR_CODES,
@@ -165,13 +168,33 @@ def parse_ir_message(packet: bytes) -> IrMessage | None:
 
 # --- Otras respuestas --------------------------------------------------------
 
+def parse_version(packet: bytes) -> tuple[str, str] | None:
+    """Respuesta a CMD_GET_VERSION: ("BGH-7032", "1.0.0.0"), o None."""
+    if len(packet) <= 17 or packet[16] != CMD_VERSION:
+        return None
+    text = packet[17:].split(b"\x00", 1)[0].decode("latin-1").strip()
+    model, _, firmware = text.partition(",")
+    return model.strip(), firmware.strip()
+
+
+def _packet_text(packet: bytes) -> str:
+    return packet[17:].split(b"\x00", 1)[0].decode("latin-1").strip()
+
+
 def describe_response(packet: bytes) -> str:
     """Texto legible de una respuesta cualquiera del módulo (para diagnóstico)."""
     line = packet.hex()
-    if len(packet) >= 18 and packet[16] == CMD_ALARM:
+    cmd = packet[16] if len(packet) > 16 else None
+    if cmd == CMD_ALARM and len(packet) >= 18:
         line += f"  → alarma {packet[17]:02x}: {ALARM_CODES.get(packet[17], 'desconocida')}"
+    elif cmd == CMD_ACK:
+        line += "  → aceptado (ACK)"
+    elif (version := parse_version(packet)) is not None:
+        line += f"  → modelo {version[0]}, firmware {version[1]}"
     elif (ir := parse_ir_message(packet)) is not None:
         line += f"  → «{ir.text}»"
+    elif cmd == CMD_TEXT:
+        line += f"  → «{_packet_text(packet)}»"
     elif parse_status(packet) is not None:
         line += "  → estado"
     return line

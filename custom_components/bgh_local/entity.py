@@ -22,6 +22,7 @@ class BghLocalEntity(Entity):
             identifiers={(DOMAIN, mac)},
             connections={(CONNECTION_NETWORK_MAC, mac)},
             manufacturer="BGH",
-            model="Silent Air Inverter (módulo WiFi)",
+            model=f"Módulo WiFi {client.model}" if client.model else "Módulo WiFi",
+            sw_version=client.firmware,
             name=entry.data.get(CONF_NAME, DEFAULT_NAME),
         )

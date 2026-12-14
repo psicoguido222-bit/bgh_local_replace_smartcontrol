@@ -3,7 +3,7 @@
 Integración local para aires BGH con módulo WiFi (protocolo HabeetatIP de Solidmation).
 Reemplaza a `bgh_smart` y a `bgh_extras`. Sin nube, sin internet.
 
-## Qué trae (v0.5.1)
+## Qué trae (v0.5.2)
 
 **Aire (`climate`)**
 - Apagado, frío, calor, deshumidificar, ventilar y automático; ventilador bajo, medio, alto y automático; temperatura de 17 a 30 °C.
@@ -34,16 +34,25 @@ El módulo también publica un eco cuando Home Assistant manda swing o turbo: se
 - Home Assistant avisa solo en *Dispositivos y servicios* cuando ve un módulo Hi-Flying (MAC `AC:CF:23…`) que responde como aire BGH.
 - Se identifica por MAC: si el router le cambia la IP, la sigue sola.
 
+**Ficha del dispositivo**: modelo y firmware del módulo, leídos al arrancar (comando `E1`).
+
 **Servicio de diagnóstico `bgh_local.enviar_comando`**
-Manda un comando cualquiera y muestra lo que responde el módulo (incluidas las alarmas `F4 04` "comando incorrecto" y `F4 07` "parámetro incorrecto"). Sirve para la prueba pendiente del comando infrarrojo crudo (`0x30`) con el LED, desde *Herramientas para desarrolladores → Acciones*:
+Manda un comando cualquiera y muestra lo que responde el módulo, ya traducido: ACK (`80`), alarmas (`F4`), versión (`F1`) y mensajes de texto (`F5`).
 
-| Prueba | command_id | payload |
-|---|---|---|
-| A: código con inversos | `30` | `b54af50aa55a` |
-| B: solo los 3 bytes | `30` | `b5f5a5` |
-| C: con largo adelante | `30` | `06b54af50aa55a` |
+**Qué entiende el módulo (firmware 1.0.0.0, probado en un BGH-7032)**
 
-Si alguna apaga o prende el display, Eco, Sleep, LED y Direct se pueden agregar como controles.
+| Comando | Resultado |
+|---|---|
+| `61` modo, ventilador, temperatura | Funciona |
+| `62` + `51` / `71` swing / turbo | Funciona (ACK `80`) |
+| `62` + otros valores (`81`…) | Ignorados en silencio |
+| `E4` pedido de estado | Funciona |
+| `E1` versión | Funciona: `BGH-7032,1.0.0.0` |
+| `30` infrarrojo crudo | `WRONG_COMMAND` |
+| `E3` señal WiFi | `WRONG_COMMAND` |
+| `A1` vinculación WiFi | Sin confirmar desde la red de casa |
+
+Eco, Sleep, Display y Direct no existen en el protocolo (la lista de capacidades de un aire solo tiene modos, ventilador, swing y turbo). Para controlarlos haría falta un emisor infrarrojo aparte (por ejemplo un ESP32 con ESPHome).
 
 ## Instalación
 

@@ -104,6 +104,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BghLocalConfigEntry) -> 
 
     entry.async_on_unload(async_track_time_interval(hass, _poll, timedelta(seconds=POLL_INTERVAL)))
     await _poll()
+    await client.async_read_version()   # modelo y firmware para la ficha del dispositivo
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

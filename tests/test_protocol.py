@@ -158,6 +158,22 @@ class IrMessageTests(unittest.TestCase):
         self.assertIn("comando incorrecto", protocol.describe_response(alarm))
 
 
+class ModuleReplyTests(unittest.TestCase):
+    """Respuestas reales del módulo (MAC de ejemplo)."""
+
+    def test_version(self):
+        pkt = bytes.fromhex("00accf23123456000000000000190100f14247482d373033322c312e302e302e30")
+        self.assertEqual(protocol.parse_version(pkt), ("BGH-7032", "1.0.0.0"))
+        self.assertIn("modelo BGH-7032, firmware 1.0.0.0", protocol.describe_response(pkt))
+
+    def test_ack_and_text(self):
+        ack = bytes.fromhex("00accf23123456000000000000f1010080")
+        self.assertIn("aceptado", protocol.describe_response(ack))
+        txt = bytes.fromhex("00accf23123456ffffffffffff990000f52048415f414c41524d5f57524f4e475f434f4d4d414e44205b307845335d")
+        self.assertIn("HA_ALARM_WRONG_COMMAND [0xE3]", protocol.describe_response(txt))
+        self.assertIsNone(protocol.parse_version(ack))
+
+
 class ScanItemTests(unittest.TestCase):
     def test_parse(self):
         hdr = b"\x00" + MAC + b"\xff" * 6 + bytes([0x10, 0, 0, 0xA1])

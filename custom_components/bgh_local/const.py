@@ -87,6 +87,10 @@ DUPLICATE_WINDOW = 2.0     # s: el módulo a veces repite el mismo mensaje
 
 # Respuestas del módulo
 CMD_ALARM = 0xF4           # alarma: byte 17 = código
+CMD_GET_VERSION = 0xE1     # pide modelo y firmware (verificado: "BGH-7032,1.0.0.0")
+CMD_VERSION = 0xF1         # respuesta con el texto de versión
+CMD_TEXT = 0xF5            # mensaje de texto del módulo (">> ...", "IR-CMD ...", alarmas)
+CMD_ACK = 0x80             # el módulo aceptó el comando
 ALARM_CODES = {0x04: "comando incorrecto (no soportado)", 0x07: "parámetro incorrecto (formato)"}
 JOIN_SUBCMD_SCAN_RESPONSE = 0x06
 SCAN_ITEM_LEN = 54

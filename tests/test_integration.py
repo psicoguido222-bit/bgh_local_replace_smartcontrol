@@ -80,6 +80,8 @@ class FakeAC(asyncio.DatagramProtocol):
             self.mode, self.fan, self.flags = data[17], data[18], data[19]
             self.target = int.from_bytes(data[20:22], "little") / 100
             self.push(self.status()[:22])  # ACK de 22 bytes, a ignorar
+        elif cmd == 0xE1:
+            self.transport.sendto(self.header(0xF1)[:7] + bytes(6) + self.header(0xF1)[13:] + b"BGH-7032,1.0.0.0", addr)
         elif cmd == 0x62:
             self.toggles.append(data[17])
             if self.echo:
@@ -145,6 +147,9 @@ async def test_full_flow(hass, fake_ac):
     assert st.attributes["fan_modes"] == ["low", "medium", "high", "auto"]
     assert hass.states.get(ids["room_temperature"]).state == "28.0"
     assert hass.states.get(ids["led"]).state == "on"
+    from homeassistant.helpers import device_registry as dr
+    dev = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, MAC_TXT)})
+    assert dev.model == "Módulo WiFi BGH-7032" and dev.sw_version == "1.0.0.0"
     assert hass.states.get(ids["eco"]).state == "off"
 
     await _call(hass, "set_hvac_mode", eid, hvac_mode="heat")
@@ -357,6 +362,7 @@ async def test_unavailable_then_back(hass, fake_ac, monkeypatch):
     from custom_components.bgh_local import client as cl
     entry, ids = await _setup(hass)
     c = entry.runtime_data
+    fake_ac.datagram_received = lambda *a: None   # el aire deja de contestar
     c.last_seen -= 1000
     from homeassistant.util import dt as dt_util
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
